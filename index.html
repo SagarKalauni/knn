@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LU | KNN Masterclass</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&family=Montserrat:wght@800;900&display=swap');
+        
+        :root {
+            --lu-gold: #B5A26C;
+            --obsidian: #020617;
+            --charcoal: #0f172a;
+            --neon-blue: #3b82f6;
+            --emerald: #10b981;
+            --error-red: #ef4444;
+            --purple: #a855f7;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--obsidian);
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+
+        .font-brand { font-family: 'Montserrat', sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        .glass {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 15px 35px rgba(0,0,0,0.4);
+        }
+
+        .slider-custom {
+            accent-color: var(--lu-gold);
+            width: 100%;
+            cursor: pointer;
+        }
+
+        /* Metric Cards */
+        .metric-card {
+            background: rgba(255,255,255,0.02);
+            border: 1px solid rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 15px;
+            text-align: left;
+            transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+            cursor: pointer;
+            position: relative;
+        }
+        .metric-card:hover { 
+            transform: translateY(-4px); 
+            background: rgba(255,255,255,0.05);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            border-color: rgba(255,255,255,0.15);
+        }
+        .click-hint {
+            position: absolute;
+            top: 6px;
+            right: 8px;
+            font-size: 10px;
+            color: #64748b;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .metric-card:hover .click-hint { opacity: 1; }
+
+        /* Custom Toggles */
+        .toggle-btn {
+            padding: 8px 16px;
+            font-size: 0.75rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            border-radius: 8px;
+            transition: all 0.3s;
+            cursor: pointer;
+            border: 1px solid transparent;
+        }
+        .toggle-btn.active {
+            background: var(--neon-blue);
+            color: white;
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
+        }
+        .toggle-btn:not(.active) {
+            background: rgba(255,255,255,0.05);
+            color: #94a3b8;
+            border-color: rgba(255,255,255,0.1);
+        }
+
+        /* Distance Tooltip */
+        #dist-tooltip {
+            position: absolute;
+            display: none;
+            background: rgba(15, 23, 42, 0.95);
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid var(--lu-gold);
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            pointer-events: none;
+            z-index: 200;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px);
+            line-height: 1.6;
+            min-width: 220px;
+        }
+
+        /* D3 Styles */
+        .axis-label { font-size: 10px; font-weight: 900; fill: #64748b; text-transform: uppercase; letter-spacing: 0.1em; }
+        .data-point { transition: r 0.2s, filter 0.2s; cursor: pointer; stroke: white; stroke-width: 1.5; }
+        .data-point:hover { r: 8; filter: drop-shadow(0 0 10px rgba(255,255,255,0.8)); }
+        .target-point { cursor: grab; filter: drop-shadow(0 0 12px var(--lu-gold)); }
+        .target-point:active { cursor: grabbing; }
+        
+        .class-0 { fill: #ef4444; } /* Red */
+        .class-1 { fill: #10b981; } /* Green */
+        .class-2 { fill: #3b82f6; } /* Blue */
+        .class-3 { fill: #a855f7; } /* Purple */
+        
+        .neighbor-line { stroke: var(--lu-gold); stroke-width: 1.5; stroke-dasharray: 4,4; opacity: 0.6; }
+        .radius-circle { fill: var(--lu-gold); fill-opacity: 0.05; stroke: var(--lu-gold); stroke-width: 1; stroke-dasharray: 5,5; pointer-events: none; transition: d 0.3s;}
+    </style>
+</head>
+<body class="p-4 flex flex-col min-h-screen">
+
+    <!-- Hover Math Tooltip -->
+    <div id="dist-tooltip"></div>
+
+    <!-- Educational Modal -->
+    <div id="metric-modal" class="fixed inset-0 z-[200] hidden items-center justify-center bg-black/70 backdrop-blur-sm opacity-0 transition-opacity duration-300">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl p-8 max-w-lg w-full shadow-2xl transform scale-95 transition-transform duration-300" id="modal-content-box">
+            <div class="flex justify-between items-start mb-6">
+                <div>
+                    <h2 id="modal-title" class="text-2xl font-black text-white uppercase tracking-wider">Metric</h2>
+                    <p class="text-xs text-slate-400 font-bold tracking-widest uppercase mt-1">Algorithm Deep Dive</p>
+                </div>
+                <button onclick="closeModal()" class="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 p-2 rounded-lg transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-6 text-sm text-slate-300">
+                <div class="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50">
+                    <strong class="flex items-center gap-2 text-blue-400 uppercase text-[10px] tracking-widest mb-2">
+                        <i data-lucide="book-open" class="w-3 h-3"></i> Concept
+                    </strong>
+                    <p id="modal-def" class="text-slate-200 leading-relaxed"></p>
+                </div>
+                
+                <div class="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50">
+                    <strong class="flex items-center gap-2 text-purple-400 uppercase text-[10px] tracking-widest mb-2">
+                        <i data-lucide="function-square" class="w-3 h-3"></i> Mathematical Formula
+                    </strong>
+                    <div id="modal-form" class="font-mono text-center text-white font-bold bg-black/40 py-3 px-2 rounded-lg text-sm break-all flex items-center justify-center min-h-[50px]"></div>
+                </div>
+
+                <div class="bg-blue-900/20 p-4 rounded-xl border border-blue-500/20">
+                    <strong class="flex items-center gap-2 text-[--lu-gold] uppercase text-[10px] tracking-widest mb-2">
+                        <i data-lucide="lightbulb" class="w-3 h-3"></i> Why It Matters
+                    </strong>
+                    <p id="modal-interp" class="text-blue-100 italic text-xs leading-relaxed"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-[1600px] w-full mx-auto flex flex-col h-full relative z-10">
+        <!-- HEADER -->
+        <header class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4 border-b border-white/5 pb-4 flex-shrink-0">
+            <div class="flex items-center gap-4">
+                <div class="bg-blue-500/10 p-3 rounded-xl border border-blue-500/20">
+                    <i data-lucide="users" class="text-blue-400 w-6 h-6"></i>
+                </div>
+                <div>
+                    <span class="font-brand text-[10px] tracking-[0.4em] text-[--lu-gold] uppercase block mb-1">DSCI 356000 | Lindenwood University</span>
+                    <h1 class="text-2xl md:text-3xl font-brand font-black text-white tracking-tighter uppercase leading-none">
+                        K-Nearest Neighbors <span class="text-transparent bg-clip-text bg-gradient-to-r from-[--lu-gold] to-white/40">Lab</span>
+                    </h1>
+                    <p class="text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-1">Instructor: Mr. Kalauni • Non-Parametric Learning</p>
+                </div>
+            </div>
+            
+            <div class="flex gap-2">
+                <button onclick="generateData()" class="px-4 py-2 glass rounded-xl hover:bg-white/10 text-xs font-bold uppercase tracking-widest transition-all flex items-center gap-2">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i> Shuffle Data
+                </button>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-0">
+            
+            <!-- LEFT PANEL: CONTROLS & METRICS -->
+            <aside class="lg:col-span-4 flex flex-col gap-4 overflow-y-auto pr-2">
+                <!-- Parameters Control -->
+                <div class="glass p-6 rounded-[2rem]">
+                    <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 flex items-center gap-2">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[--lu-gold]"></i> 1. Model Tuning
+                    </h3>
+                    
+                    <div class="mb-5">
+                        <div class="flex justify-between text-xs font-bold text-slate-300 mb-2">
+                            <span>Number of Neighbors (K)</span>
+                            <span id="k-val" class="font-mono text-[--lu-gold] text-xl">5</span>
+                        </div>
+                        <input type="range" id="k-slider" min="1" max="15" step="2" value="5" class="slider-custom">
+                        <p class="text-[9px] text-slate-500 uppercase mt-1 text-center">Odd numbers prevent voting ties</p>
+                    </div>
+
+                    <div class="mb-6">
+                        <div class="flex justify-between text-xs font-bold text-slate-300 mb-2">
+                            <span>Number of Classes (C)</span>
+                            <span id="c-val" class="font-mono text-[--lu-gold] text-xl">2</span>
+                        </div>
+                        <input type="range" id="c-slider" min="2" max="4" step="1" value="2" class="slider-custom">
+                        <p class="text-[9px] text-slate-500 uppercase mt-1 text-center">Simulate multi-class problems</p>
+                    </div>
+
+                    <div class="mb-4">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">Distance Metric</span>
+                        <div class="flex gap-2 bg-slate-900/50 p-1.5 rounded-xl border border-slate-800">
+                            <button onclick="setMetric('euclidean')" id="btn-euclidean" class="toggle-btn active flex-1">Euclidean</button>
+                            <button onclick="setMetric('manhattan')" id="btn-manhattan" class="toggle-btn flex-1">Manhattan</button>
+                        </div>
+                    </div>
+
+                    <div class="pt-4 border-t border-white/5">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2 flex items-center gap-2">
+                            <i data-lucide="layers" class="w-3 h-3 text-[--lu-gold]"></i> Visual Overlays
+                        </span>
+                        <div class="flex gap-2">
+                            <button onclick="toggleBoundary()" id="btn-boundary" class="flex-1 toggle-btn flex flex-col items-center justify-center gap-1 py-2 text-[9px]">
+                                <i data-lucide="map" class="w-4 h-4 mb-1"></i> Territory Map
+                            </button>
+                            <button onclick="toggleMath()" id="btn-math" class="flex-1 toggle-btn flex flex-col items-center justify-center gap-1 py-2 text-[9px]">
+                                <i data-lucide="calculator" class="w-4 h-4 mb-1"></i> Distance Math
+                            </button>
+                        </div>
+                        <p id="math-hint" class="text-[9px] text-emerald-400 uppercase mt-3 text-center hidden animate-pulse font-bold tracking-widest">Hover over any point to see calculations</p>
+                    </div>
+                </div>
+
+                <!-- Educational Live Metrics -->
+                <div class="glass p-6 rounded-[2rem] flex-1 flex flex-col">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2">
+                            <i data-lucide="vote" class="w-4 h-4 text-[--neon-blue]"></i> 2. The Majority Vote
+                        </h3>
+                    </div>
+
+                    <!-- Live Classification Result -->
+                    <div class="bg-black/20 border border-white/5 rounded-2xl p-6 text-center mb-6">
+                        <p class="text-[10px] text-slate-400 uppercase font-bold tracking-widest mb-2">Target Classification</p>
+                        <div id="target-result" class="text-3xl font-black tracking-tighter uppercase transition-colors duration-300">
+                            CLASS 0
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 gap-3">
+                        
+                        <!-- VOTE BREAKDOWN CARD -->
+                        <div class="metric-card" onclick="openModal('vote')">
+                            <span class="click-hint"><i data-lucide="zoom-in" class="w-3 h-3"></i></span>
+                            <div class="text-[10px] text-slate-400 font-bold uppercase mb-3">Neighbor Votes (Top K)</div>
+                            
+                            <div id="vote-bars" class="space-y-3">
+                                <!-- Generated Dynamically based on numClasses -->
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <!-- K PARAMETER CARD -->
+                            <div class="metric-card group" onclick="openModal('k_param')">
+                                <span class="click-hint"><i data-lucide="zoom-in" class="w-3 h-3"></i></span>
+                                <div class="text-[10px] text-slate-400 font-bold uppercase mb-1">Bias-Variance</div>
+                                <div class="text-sm font-mono font-black text-[--lu-gold]">K Value</div>
+                            </div>
+
+                            <!-- DISTANCE CARD -->
+                            <div class="metric-card group" onclick="openModal('distance')">
+                                <span class="click-hint"><i data-lucide="zoom-in" class="w-3 h-3"></i></span>
+                                <div class="text-[10px] text-slate-400 font-bold uppercase mb-1">Distance</div>
+                                <div class="text-sm font-black text-[--neon-blue]" id="dist-name">Euclidean</div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </aside>
+
+            <!-- RIGHT PANEL: MAIN PLOT -->
+            <div class="lg:col-span-8 flex flex-col gap-4">
+                <div class="glass p-6 rounded-[2rem] flex-1 relative flex flex-col">
+                    <div class="flex justify-between items-start z-10 mb-2">
+                        <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2">
+                            <i data-lucide="map" class="w-4 h-4 text-[--lu-gold]"></i> 3. The Feature Space
+                        </h3>
+                    </div>
+                    
+                    <div id="main-plot" class="w-full flex-1 relative mt-2 bg-slate-900/50 rounded-2xl border border-white/5 overflow-hidden shadow-inner"></div>
+                    
+                    <div class="mt-4 p-4 bg-slate-900/60 rounded-2xl border border-slate-800 text-[10px] text-slate-400 leading-relaxed flex gap-4">
+                        <div class="flex-1 border-r border-slate-700 pr-4">
+                            <strong class="text-white block mb-1">Interactive Sandbox</strong> 
+                            Drag the <span class="text-[--lu-gold] font-bold">Golden Target Point</span> around the map to see how its classification changes based on its neighbors.
+                        </div>
+                        <div class="flex-1">
+                            <strong class="text-white block mb-1">The Neighborhood</strong> 
+                            The dashed shape represents the search radius. Any point inside this radius gets a vote. Changing the distance metric changes the shape of this radius!
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // --- GLOBAL STATE ---
+        let dataset = [];
+        let kValue = 5;
+        let numClasses = 2;
+        let metric = 'euclidean'; // 'euclidean' or 'manhattan'
+        let targetPoint = { x: 50, y: 50, class: null };
+        
+        let showBoundary = false;
+        let showMath = false;
+        let hoveredPoint = null;
+
+        const classColors = ['#ef4444', '#10b981', '#3b82f6', '#a855f7']; // Red, Green, Blue, Purple
+        const classNames = ['Class 0 (Red)', 'Class 1 (Green)', 'Class 2 (Blue)', 'Class 3 (Purple)'];
+
+        // D3 SVGs
+        let svg;
+        let width, height;
+        let xScale, yScale;
+        
+        // D3 Elements
+        let boundaryGroup, pointsGroup, linksGroup, radiusPath, targetNode, mathGroup;
+
+        // --- MATH FUNCTIONS ---
+        function getDistance(p1, p2) {
+            if (metric === 'euclidean') {
+                return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+            } else {
+                return Math.abs(p1.x - p2.x) + Math.abs(p1.y - p2.y);
+            }
+        }
+
+        // --- EDUCATIONAL CONTENT DICTIONARY ---
+        const educationalInfo = {
+            vote: {
+                title: "The Majority Vote",
+                def: "KNN is a democratic algorithm. The target point asks its 'K' closest neighbors what class they belong to. The class with the most votes wins.",
+                form: "Class = argmax_{c} \\sum_{i=1}^{k} I(y_i = c)",
+                interp: "Choosing an odd 'K' (like 3, 5, 7) is crucial for binary classification (2 classes) because it prevents tied votes! With multi-class, ties can still happen, usually resolved randomly or by taking the closest neighbor."
+            },
+            k_param: {
+                title: "The 'K' Parameter (Bias vs. Variance)",
+                def: "K represents how many neighbors to look at. It controls the smoothness of the decision boundary.",
+                form: "K = Hyperparameter (Chosen by you)",
+                interp: "K=1 leads to Overfitting (High Variance): The boundary is jagged and captures noise. Large K (e.g., K=50) leads to Underfitting (High Bias): The boundary is too smooth and ignores local patterns."
+            },
+            distance: {
+                title: "Distance Metrics",
+                def: "How the algorithm mathematically defines 'closest'.",
+                form: "Euclidean: √[ (x₂-x₁)² + (y₂-y₁)² ]<br/><br/>Manhattan: |x₂-x₁| + |y₂-y₁|",
+                interp: "Euclidean is the standard straight-line distance (creates a circle radius). Manhattan distance only allows horizontal and vertical movement like city blocks (creates a diamond radius). Feature Scaling is mandatory for KNN so one feature doesn't dominate the calculation!"
+            }
+        };
+
+        // --- UI LOGIC ---
+        window.openModal = function(type) {
+            const info = educationalInfo[type];
+            if(!info) return;
+
+            document.getElementById('modal-title').innerText = info.title;
+            document.getElementById('modal-def').innerText = info.def;
+            document.getElementById('modal-form').innerHTML = info.form;
+            document.getElementById('modal-interp').innerText = info.interp;
+
+            const modal = document.getElementById('metric-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                document.getElementById('modal-content-box').classList.remove('scale-95');
+            }, 10);
+        }
+
+        window.closeModal = function() {
+            const modal = document.getElementById('metric-modal');
+            modal.classList.add('opacity-0');
+            document.getElementById('modal-content-box').classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }, 300);
+        }
+        document.getElementById('metric-modal').addEventListener('click', function(e) {
+            if(e.target === this) window.closeModal();
+        });
+
+        window.setMetric = function(m) {
+            metric = m;
+            document.getElementById('btn-euclidean').classList.toggle('active', m === 'euclidean');
+            document.getElementById('btn-manhattan').classList.toggle('active', m === 'manhattan');
+            document.getElementById('dist-name').innerText = m === 'euclidean' ? "Euclidean" : "Manhattan";
+            updateBoundary();
+            updateVisuals();
+        }
+
+        window.toggleBoundary = function() {
+            showBoundary = !showBoundary;
+            document.getElementById('btn-boundary').classList.toggle('active', showBoundary);
+            updateBoundary();
+        }
+
+        window.toggleMath = function() {
+            showMath = !showMath;
+            document.getElementById('btn-math').classList.toggle('active', showMath);
+            document.getElementById('math-hint').classList.toggle('hidden', !showMath);
+            
+            if (!showMath) {
+                mathGroup.selectAll("*").remove();
+                document.getElementById('dist-tooltip').style.display = 'none';
+                hoveredPoint = null;
+            }
+            updateVisuals();
+        }
+
+        // --- INIT & SETUP ---
+        function init() {
+            lucide.createIcons();
+            
+            const container = document.getElementById('main-plot');
+            width = container.clientWidth;
+            height = container.clientHeight;
+            const pad = {top: 20, right: 20, bottom: 30, left: 30};
+            
+            svg = d3.select("#main-plot").append("svg")
+                .attr("width", width).attr("height", height);
+                
+            xScale = d3.scaleLinear().domain([0, 100]).range([pad.left, width - pad.right]);
+            yScale = d3.scaleLinear().domain([0, 100]).range([height - pad.bottom, pad.top]);
+
+            // Axes
+            svg.append("g")
+                .attr("transform", `translate(0, ${height - pad.bottom})`)
+                .call(d3.axisBottom(xScale).ticks(5).tickFormat(""))
+                .attr("class", "axis-label opacity-30");
+            
+            svg.append("g")
+                .attr("transform", `translate(${pad.left}, 0)`)
+                .call(d3.axisLeft(yScale).ticks(5).tickFormat(""))
+                .attr("class", "axis-label opacity-30");
+
+            // Groups ordering
+            boundaryGroup = svg.append("g").attr("class", "boundary-group");
+            radiusPath = svg.append("path").attr("class", "radius-circle");
+            linksGroup = svg.append("g");
+            mathGroup = svg.append("g").attr("class", "math-group pointer-events-none");
+            pointsGroup = svg.append("g");
+            
+            // The Target Point
+            targetNode = svg.append("circle")
+                .attr("class", "target-point")
+                .attr("r", 10)
+                .attr("fill", "var(--lu-gold)")
+                .attr("stroke", "white")
+                .attr("stroke-width", 3)
+                .call(d3.drag()
+                    .on("drag", (event) => {
+                        targetPoint.x = Math.max(0, Math.min(100, xScale.invert(event.x)));
+                        targetPoint.y = Math.max(0, Math.min(100, yScale.invert(event.y)));
+                        updateVisuals();
+                    })
+                );
+
+            // Sliders Setup
+            document.getElementById('k-slider').addEventListener('input', (e) => { 
+                kValue = parseInt(e.target.value); 
+                document.getElementById('k-val').innerText = kValue;
+                updateBoundary();
+                updateVisuals(); 
+            });
+
+            document.getElementById('c-slider').addEventListener('input', (e) => {
+                numClasses = parseInt(e.target.value);
+                document.getElementById('c-val').innerText = numClasses;
+                window.generateData(); 
+            });
+
+            window.generateData();
+        }
+
+        // --- DATA GENERATION ---
+        window.generateData = function() {
+            dataset = [];
+            const centers = [
+                {cx: 25, cy: 25}, // 0: Bottom Left
+                {cx: 75, cy: 75}, // 1: Top Right
+                {cx: 25, cy: 75}, // 2: Top Left
+                {cx: 75, cy: 25}  // 3: Bottom Right
+            ];
+            
+            const pointsPerClass = Math.floor(60 / numClasses); 
+            for(let c = 0; c < numClasses; c++) {
+                for(let i = 0; i < pointsPerClass; i++) {
+                    dataset.push({ 
+                        id: `c${c}_${i}`, 
+                        x: Math.max(5, Math.min(95, d3.randomNormal(centers[c].cx, 15)())), 
+                        y: Math.max(5, Math.min(95, d3.randomNormal(centers[c].cy, 15)())), 
+                        class: c 
+                    });
+                }
+            }
+            
+            targetPoint.x = 50 + (Math.random() * 20 - 10);
+            targetPoint.y = 50 + (Math.random() * 20 - 10);
+            
+            updateBoundary();
+            updateVisuals();
+        }
+
+        // --- DRAWING & MATH ---
+        function updateBoundary() {
+            if (!showBoundary) {
+                boundaryGroup.selectAll("rect").remove();
+                return;
+            }
+            
+            const step = 2.5; 
+            const gridData = [];
+            
+            for (let x = 0; x < 100; x += step) {
+                for (let y = 0; y < 100; y += step) {
+                    let cx = x + step / 2;
+                    let cy = y + step / 2;
+                    
+                    let dists = dataset.map(d => ({
+                        class: d.class,
+                        dist: getDistance({x: cx, y: cy}, d)
+                    }));
+                    dists.sort((a,b) => a.dist - b.dist);
+                    
+                    let classVotes = new Array(numClasses).fill(0);
+                    for(let i=0; i<kValue; i++) classVotes[dists[i].class]++;
+                    
+                    let winningClass = 0, maxVotes = -1;
+                    for(let c=0; c<numClasses; c++) {
+                        if(classVotes[c] > maxVotes) { maxVotes = classVotes[c]; winningClass = c; }
+                    }
+                    gridData.push({x, y, c: winningClass});
+                }
+            }
+
+            const cellW = Math.abs(xScale(step) - xScale(0));
+            const cellH = Math.abs(yScale(0) - yScale(step));
+
+            const rects = boundaryGroup.selectAll("rect").data(gridData);
+            rects.enter().append("rect").merge(rects)
+                .attr("x", d => xScale(d.x)).attr("y", d => yScale(d.y + step))
+                .attr("width", cellW + 1).attr("height", cellH + 1)
+                .attr("fill", d => classColors[d.c])
+                .attr("opacity", 0.15)
+                .style("transition", "fill 0.4s ease");
+            rects.exit().remove();
+        }
+
+        function drawHoverGeometry() {
+            mathGroup.selectAll("*").remove();
+            if (!showMath || !hoveredPoint) return;
+
+            const tx = xScale(targetPoint.x);
+            const ty = yScale(targetPoint.y);
+            const px = xScale(hoveredPoint.x);
+            const py = yScale(hoveredPoint.y);
+
+            // Draw X component
+            mathGroup.append("line")
+                .attr("x1", tx).attr("y1", ty).attr("x2", px).attr("y2", ty)
+                .attr("stroke", "var(--neon-blue)").attr("stroke-width", 2).attr("stroke-dasharray", "4,4");
+            
+            mathGroup.append("text")
+                .attr("x", (tx + px)/2).attr("y", ty + (ty < py ? -8 : 15))
+                .attr("fill", "var(--neon-blue)").attr("font-size", "11px").attr("font-weight", "bold")
+                .attr("text-anchor", "middle").text("Δx");
+
+            // Draw Y component
+            mathGroup.append("line")
+                .attr("x1", px).attr("y1", ty).attr("x2", px).attr("y2", py)
+                .attr("stroke", "var(--emerald)").attr("stroke-width", 2).attr("stroke-dasharray", "4,4");
+                
+            mathGroup.append("text")
+                .attr("x", px + (px > tx ? 8 : -8)).attr("y", (ty + py)/2)
+                .attr("fill", "var(--emerald)").attr("font-size", "11px").attr("font-weight", "bold")
+                .attr("text-anchor", px > tx ? "start" : "end").text("Δy");
+
+            // Draw Hypotenuse (Direct Distance)
+            mathGroup.append("line")
+                .attr("x1", tx).attr("y1", ty).attr("x2", px).attr("y2", py)
+                .attr("stroke", "var(--lu-gold)").attr("stroke-width", 2).attr("stroke-dasharray", "2,2");
+        }
+
+        function updateTooltipContent() {
+            if (!hoveredPoint) return;
+            const t = document.getElementById('dist-tooltip');
+            
+            const dx = Math.abs(hoveredPoint.x - targetPoint.x);
+            const dy = Math.abs(hoveredPoint.y - targetPoint.y);
+            const dist = hoveredPoint.dist; // Calculated in updateVisuals
+
+            let mathHtml = '';
+            if (metric === 'euclidean') {
+                mathHtml = `
+                    <div style="color:var(--lu-gold); margin-bottom:6px; font-size:12px;"><strong>Euclidean Distance</strong></div>
+                    <div style="margin-bottom:4px;">d = &radic;(<span style="color:var(--neon-blue)">Δx&sup2;</span> + <span style="color:var(--emerald)">Δy&sup2;</span>)</div>
+                    <div style="margin-bottom:4px;">d = &radic;(${dx.toFixed(1)}&sup2; + ${dy.toFixed(1)}&sup2;)</div>
+                    <div>d = &radic;(${(dx*dx).toFixed(1)} + ${(dy*dy).toFixed(1)})</div>
+                    <div style="margin-top:6px; padding-top:6px; border-top:1px dashed #334155; font-size:14px;">
+                        <strong>Result: ${dist.toFixed(2)}</strong>
+                    </div>
+                `;
+            } else {
+                mathHtml = `
+                    <div style="color:var(--lu-gold); margin-bottom:6px; font-size:12px;"><strong>Manhattan Distance</strong></div>
+                    <div style="margin-bottom:4px;">d = |<span style="color:var(--neon-blue)">Δx</span>| + |<span style="color:var(--emerald)">Δy</span>|</div>
+                    <div>d = ${dx.toFixed(1)} + ${dy.toFixed(1)}</div>
+                    <div style="margin-top:6px; padding-top:6px; border-top:1px dashed #334155; font-size:14px;">
+                        <strong>Result: ${dist.toFixed(2)}</strong>
+                    </div>
+                `;
+            }
+            t.innerHTML = mathHtml;
+        }
+
+        function updateVisuals() {
+            // 1. Calculate Distances and Sort
+            dataset.forEach(d => { d.dist = getDistance(targetPoint, d); });
+            dataset.sort((a, b) => a.dist - b.dist);
+            
+            const neighbors = dataset.slice(0, kValue);
+            
+            // 2. Tally Votes Dynamically
+            let votes = new Array(numClasses).fill(0);
+            neighbors.forEach(n => votes[n.class]++);
+            
+            let predictedClass = 0, maxVotes = -1;
+            for(let c=0; c<numClasses; c++) {
+                if(votes[c] > maxVotes) { maxVotes = votes[c]; predictedClass = c; }
+            }
+            
+            // 3. Update Dashboard UI
+            const voteContainer = document.getElementById('vote-bars');
+            voteContainer.innerHTML = '';
+            for(let c=0; c<numClasses; c++) {
+                voteContainer.innerHTML += `
+                    <div>
+                        <div class="flex justify-between text-xs font-bold mb-1">
+                            <span style="color: ${classColors[c]}">${classNames[c]}</span>
+                            <span class="font-mono text-white">${votes[c]}</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full transition-all duration-300" style="width: ${(votes[c] / kValue) * 100}%; background-color: ${classColors[c]}"></div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            const targetResultText = document.getElementById('target-result');
+            targetResultText.innerText = classNames[predictedClass].split(' ')[0] + ' ' + classNames[predictedClass].split(' ')[1];
+            targetResultText.style.color = classColors[predictedClass];
+
+            // 4. Update SVG Elements
+            targetNode.attr("cx", xScale(targetPoint.x)).attr("cy", yScale(targetPoint.y));
+
+            // Radius Geometry
+            const kRadiusData = neighbors[kValue - 1].dist; 
+            if (metric === 'euclidean') {
+                const rx = xScale(targetPoint.x + kRadiusData) - xScale(targetPoint.x);
+                const ry = yScale(targetPoint.y - kRadiusData) - yScale(targetPoint.y);
+                radiusPath.attr("d", `M ${xScale(targetPoint.x)}, ${yScale(targetPoint.y - kRadiusData)} A ${rx},${Math.abs(ry)} 0 1,1 ${xScale(targetPoint.x)}, ${yScale(targetPoint.y + kRadiusData)} A ${rx},${Math.abs(ry)} 0 1,1 ${xScale(targetPoint.x)}, ${yScale(targetPoint.y - kRadiusData)}`);
+            } else {
+                const dx = xScale(targetPoint.x + kRadiusData) - xScale(targetPoint.x);
+                const dy = yScale(targetPoint.y - kRadiusData) - yScale(targetPoint.y);
+                const top = `${xScale(targetPoint.x)},${yScale(targetPoint.y) + dy}`;
+                const right = `${xScale(targetPoint.x) + dx},${yScale(targetPoint.y)}`;
+                const bottom = `${xScale(targetPoint.x)},${yScale(targetPoint.y) - dy}`;
+                const left = `${xScale(targetPoint.x) - dx},${yScale(targetPoint.y)}`;
+                radiusPath.attr("d", `M ${top} L ${right} L ${bottom} L ${left} Z`);
+            }
+
+            // Connection Links
+            const links = linksGroup.selectAll(".neighbor-line").data(neighbors, d => d.id);
+            links.enter().append("line").attr("class", "neighbor-line").merge(links)
+                .attr("x1", xScale(targetPoint.x)).attr("y1", yScale(targetPoint.y))
+                .attr("x2", d => xScale(d.x)).attr("y2", d => yScale(d.y));
+            links.exit().remove();
+
+            // Math Labels on active links (if showMath is ON)
+            const linkLabels = linksGroup.selectAll(".dist-label").data(showMath ? neighbors : [], d => d.id);
+            linkLabels.enter()
+                .append("text")
+                .attr("class", "dist-label font-mono text-[10px] fill-[--lu-gold] font-bold")
+                .attr("text-anchor", "middle")
+                .merge(linkLabels)
+                .attr("x", d => (xScale(targetPoint.x) + xScale(d.x)) / 2)
+                .attr("y", d => (yScale(targetPoint.y) + yScale(d.y)) / 2 - 6)
+                .text(d => d.dist.toFixed(1));
+            linkLabels.exit().remove();
+
+            // Data Points
+            const circles = pointsGroup.selectAll(".data-point").data(dataset, d => d.id);
+            
+            circles.enter()
+                .append("circle")
+                .attr("class", d => `data-point class-${d.class}`)
+                .attr("r", 0)
+                .on("mouseover", (event, d) => {
+                    if (showMath) {
+                        hoveredPoint = d;
+                        drawHoverGeometry();
+                        updateTooltipContent();
+                        const t = document.getElementById('dist-tooltip');
+                        t.style.display = 'block';
+                        t.style.left = (event.pageX + 15) + 'px';
+                        t.style.top = (event.pageY - 50) + 'px';
+                    }
+                })
+                .on("mousemove", (event) => {
+                    if (showMath && hoveredPoint) {
+                        const t = document.getElementById('dist-tooltip');
+                        t.style.left = (event.pageX + 15) + 'px';
+                        t.style.top = (event.pageY - 50) + 'px';
+                    }
+                })
+                .on("mouseout", () => {
+                    if (showMath) {
+                        hoveredPoint = null;
+                        mathGroup.selectAll("*").remove();
+                        document.getElementById('dist-tooltip').style.display = 'none';
+                    }
+                })
+                .merge(circles)
+                .transition().duration(200)
+                .attr("cx", d => xScale(d.x)).attr("cy", d => yScale(d.y))
+                .attr("r", d => {
+                    const isNeighbor = neighbors.find(n => n.id === d.id);
+                    return isNeighbor ? 7 : 4;
+                })
+                .style("opacity", d => {
+                    const isNeighbor = neighbors.find(n => n.id === d.id);
+                    return isNeighbor ? 1 : 0.4;
+                });
+
+            circles.exit().remove();
+
+            // Maintain hover geometry during drag if point is actively hovered
+            if (showMath && hoveredPoint) {
+                // Find updated distance for hovered point
+                const matchedPoint = dataset.find(p => p.id === hoveredPoint.id);
+                if (matchedPoint) {
+                    hoveredPoint = matchedPoint;
+                    drawHoverGeometry();
+                    updateTooltipContent();
+                }
+            }
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
